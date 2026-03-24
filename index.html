@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StreamClips</title>
+
+<style>
+body{
+font-family: Arial, sans-serif;
+background-color:#f0f4f8; /* Fundo azul claro para tema azulado */
+margin:0;
+padding:20px;
+text-align:center;
+color: #333; /* Texto escuro para contraste */
+}
+
+h1{
+color:#3366cc; /* Azul mantido */
+font-size:2.5em;
+margin-bottom:30px; /* Mais espaço */
+}
+
+#upload_widget{
+background-color:#3366cc; /* Azul para o botão de upload */
+color:white;
+border:none;
+padding:15px 32px;
+font-size:16px;
+cursor:pointer;
+border-radius:8px;
+margin:10px;
+transition: background-color 0.3s; /* Transição suave */
+box-shadow: 0 2px 4px rgba(0,0,0,0.1); /* Sombra leve para clean */
+}
+
+#upload_widget:hover{
+background-color:#284d99; /* Azul mais escuro no hover */
+}
+
+#url_input{
+padding:12px;
+width:350px;
+border-radius:6px;
+border:1px solid #ccc;
+margin:10px;
+box-shadow: inset 0 1px 2px rgba(0,0,0,0.1); /* Sombra interna para profundidade */
+}
+
+#import_btn{
+background:#3366cc; /* Azul mantido */
+color:white;
+border:none;
+padding:12px 20px;
+border-radius:6px;
+cursor:pointer;
+margin-left:10px;
+transition: background-color 0.3s;
+box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+}
+
+#import_btn:hover{
+background:#284d99;
+}
+</style>
+</head>
+
+<body>
+
+<h1>Bem-vindo ao StreamClips!</h1>
+
+<button id="upload_widget">Upload de arquivo</button>
+
+<br><br>
+
+<input id="url_input" placeholder="Cole aqui o link do vídeo">
+<button id="import_btn">Importar vídeo do link</button>
+
+<script src="https://upload-widget.cloudinary.com/latest/global/all.js"></script>
+
+<script>
+
+const config = {
+    cloudName: 'dzsgnylwp',
+    uploadPreset: 'Upload_StreamClips'
+}
+
+const app = {
+    transcriptionURL: '',
+    public_id: '',
+
+    waitForTranscription: async () => {
+        const maxAttempts = 30;
+        const delay = 2000;
+
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            const url = `https://res.cloudinary.com/${config.cloudName}/raw/upload/v${Date.now()}/${app.public_id}.transcript`;
+            try {
+                console.log(`Tentativa ${attempt}/${maxAttempts}: Verificando transcrição...`);
+                const response = await fetch(url);
+
+                if (response.ok) {
+                    app.transcriptionURL = url;
+                    console.log('Transcrição encontrada!', url);
+                    return true;
+                }
+            } catch (error) {
+                console.log(`Tentativa ${attempt} falhou:`, error.message);
+            }
+
+            if (attempt < maxAttempts) {
+                await new Promise(resolve => setTimeout(resolve, delay));
+            }
+        }
+
+        console.log('Transcrição não encontrada após todas as tentativas.');
+        return false;
+    },
+
+    getTranscription: async () => {
+        if (!app.transcriptionURL) {
+            throw new Error('URL de transcrição não disponível.');
+        }
+        const response = await fetch(app.transcriptionURL);
+        return response.text();
+    },
+
+    getViralMoment: async () => {
+        const transcription = await app.getTranscription();
+        console.log('Conteúdo da transcrição:', transcription);
+        // Aqui você pode implementar mais lógica para analisar e extrair o momento viral
+        return transcription;
+    },
+};
+
+const myWidget = cloudinary.createUploadWidget(
+    config,
+    async (error, result) => {
+        if (error) {
+            console.error('Cloudinary upload widget error:', error);
+            return;
+        }
+
+        if (result && result.event === 'success') {
+            console.log('Upload feito:', result.info);
+            app.public_id = result.info.public_id;
+
+            const isReady = await app.waitForTranscription();
+            if (isReady) {
+                const transcript = await app.getViralMoment();
+                alert('Transcrição obtida com sucesso! Confira o console.');
+                console.log('Transcrição final:', transcript);
+            } else {
+                alert('Transcrição não encontrada após aguardar.');
+            }
+        }
+    }
+);
+
+document.getElementById('upload_widget').addEventListener('click', () => {
+    myWidget.open();
+});
+
+document.getElementById('import_btn').addEventListener('click', async () => {
+    const videoURL = document.getElementById('url_input').value.trim();
+    if (!videoURL) {
+        alert('Por favor, insira um link de vídeo válido.');
+        return;
+    }
+
+    try {
+        // Use the API server (node server.js) instead of the Live Server dev server.
+        // Live Server runs on 127.0.0.1:5500 and does not support this POST endpoint.
+        const apiBaseUrl = 'http://localhost:3001';
+        const response = await fetch(`${apiBaseUrl}/download`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ url: videoURL }),
+        });
+
+        const result = await response.json();
+        if (!response.ok || !result.success) {
+            throw new Error(result.message || `Erro na resposta: ${response.status}`);
+        }
+
+        console.log('Vídeo baixado e enviado ao Cloudinary:', result.data);
+        app.public_id = result.data.public_id;
+
+        const isReady = await app.waitForTranscription();
+        if (isReady) {
+            const transcript = await app.getViralMoment();
+            alert('Vídeo importado e transcrição obtida com sucesso! Confira o console.');
+            console.log('Transcrição final:', transcript);
+        } else {
+            alert('Vídeo importado, mas transcrição não encontrada após aguardar.');
+        }
+    } catch (error) {
+        console.error('Erro ao importar vídeo:', error);
+        alert('Erro ao importar vídeo. Verifique o link e tente novamente.');
+    }
+});
+
+</script>
+
+</body>
+</html>
